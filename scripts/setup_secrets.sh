@@ -88,12 +88,28 @@ POLICY_DOC=$(cat <<EOF
 EOF
 )
 
-aws iam put-role-policy \
+if aws iam put-role-policy \
     --role-name "$ROLE_NAME" \
     --policy-name "ReadLLMApiKeys" \
-    --policy-document "$POLICY_DOC" 2>/dev/null && \
-    echo "✅ Permission added to $ROLE_NAME" || \
+    --policy-document "$POLICY_DOC" 2>/dev/null; then
+    echo "✅ Permission added to $ROLE_NAME"
+else
     echo "⚠️  Could not add permission (may need admin access)"
+    echo ""
+    echo "Have an admin run this command:"
+    echo ""
+    echo "aws iam put-role-policy \\"
+    echo "  --role-name $ROLE_NAME \\"
+    echo "  --policy-name ReadLLMApiKeys \\"
+    echo "  --policy-document '{"
+    echo "    \"Version\": \"2012-10-17\","
+    echo "    \"Statement\": [{"
+    echo "      \"Effect\": \"Allow\","
+    echo "      \"Action\": \"secretsmanager:GetSecretValue\","
+    echo "      \"Resource\": \"arn:aws:secretsmanager:${AWS_REGION}:${AWS_ACCOUNT_ID}:secret:${SECRET_NAME}*\""
+    echo "    }]"
+    echo "  }'"
+fi
 
 echo ""
 echo "=== Setup Complete ==="
@@ -102,8 +118,9 @@ echo "Secret ARN: arn:aws:secretsmanager:${AWS_REGION}:${AWS_ACCOUNT_ID}:secret:
 echo ""
 echo "Next steps:"
 echo "  1. If you used a placeholder, update the secret:"
-echo "     aws secretsmanager update-secret --secret-id '$SECRET_NAME' \\"
-echo "       --secret-string '{\"OPENAI_API_KEY\":\"sk-...\"}' --region $AWS_REGION"
+echo "     ./scripts/setup_secrets.sh YOUR_API_KEY"
 echo ""
-echo "  2. Rebuild and redeploy the agent with USE_LLM=true"
+echo "  2. If permission was not added, have admin run the command above"
+echo ""
+echo "  3. The agent will automatically use the secret on next invocation"
 
