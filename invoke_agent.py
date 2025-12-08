@@ -15,7 +15,7 @@ import uuid
 # Configuration - UPDATE THESE VALUES
 account_id = os.environ.get('AWS_ACCOUNT_ID', 'YOUR_ACCOUNT_ID')
 region = os.environ.get('AWS_REGION', 'us-west-2')
-agent_name = 'rubyllm-agent'
+agent_name = 'rubyllm_agent'
 
 # The agent runtime ARN (you'll get this after deploying)
 # Format: arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/{agent_name}-{suffix}
