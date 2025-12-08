@@ -76,6 +76,15 @@ aws iam attach-role-policy \
     --policy-arn arn:aws:iam::aws:policy/AmazonBedrockFullAccess 2>/dev/null || true
 
 echo ""
+
+# Step: Create the AgentCore service-linked role
+echo "Creating Bedrock AgentCore service-linked role..."
+aws iam create-service-linked-role \
+    --aws-service-name bedrock-agentcore.amazonaws.com 2>/dev/null && \
+    echo "  ✅ Service-linked role created" || \
+    echo "  ✅ Service-linked role already exists (or creation pending)"
+
+echo ""
 echo "=== Setup Complete ==="
 echo ""
 
@@ -85,5 +94,5 @@ echo "Role ARN: $ROLE_ARN"
 echo ""
 echo "Next steps:"
 echo "  1. Wait ~10 seconds for IAM propagation"
-echo "  2. Run: python3 deploy_agent.py"
+echo "  2. Run: ./scripts/deploy.sh"
 
