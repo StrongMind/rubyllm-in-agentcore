@@ -9,7 +9,7 @@ This agent provides a simple conversational AI interface using RubyLLM's unified
 ### AgentCore Requirements
 
 AWS Bedrock AgentCore requires:
-- **`/invocations` endpoint**: POST endpoint for agent interactions
+- **`/invocations` endpoint**: POST endpoint for agent interactions (supports streaming)
 - **`/ping` endpoint**: GET endpoint for health checks
 - **Docker container**: ARM64 architecture
 - **Port 8080**: Application must run on this port
@@ -214,7 +214,9 @@ RubyLLM supports 500+ models including:
 
 ### POST /invocations
 
-Invoke the agent with a prompt.
+Invoke the agent with a prompt. Responses are streamed back as JSON chunks.
+
+See: [AgentCore Response Streaming](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/response-streaming.html)
 
 **Request:**
 ```json
@@ -225,20 +227,25 @@ Invoke the agent with a prompt.
 }
 ```
 
-**Response:**
+**Streaming Response:**
+
+Each chunk is a JSON object streamed back:
 ```json
-{
-  "output": {
-    "message": {
-      "role": "assistant",
-      "content": [
-        {"text": "Agent's response..."}
-      ]
-    },
-    "model": "gpt-4o-mini",
-    "timestamp": "2025-12-08T12:00:00Z"
-  }
-}
+{"type":"content_block_delta","delta":{"text":"Hello"},"model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
+{"type":"content_block_delta","delta":{"text":" there!"},"model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
+{"type":"message_stop","model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
+```
+
+**Test locally with curl:**
+```bash
+curl -N -X POST http://localhost:8080/invocations \
+  -H "Content-Type: application/json" \
+  -d '{"input": {"prompt": "Tell me a short story"}}'
+```
+
+**Invoke via AWS SDK (Python):**
+```python
+python invoke_agent.py --stream --prompt "Hello!"
 ```
 
 ### GET /ping

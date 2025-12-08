@@ -37,6 +37,7 @@ set -e
 #=============================================================================
 
 AWS_REGION="${AWS_REGION:-us-west-2}"
+export AWS_PAGER=""  # Disable AWS CLI pager (prevents vim/less mode)
 ECR_REPO_NAME="rubyllm-agent"
 AGENT_NAME="rubyllm_agent"
 IAM_ROLE_NAME="AgentRuntimeRole"
