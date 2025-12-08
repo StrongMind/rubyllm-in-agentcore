@@ -7,8 +7,7 @@
 #
 # What this script does:
 #   1. Creates the AgentRuntimeRole (for agent execution)
-#   2. Adds permission for Developers to create service-linked roles
-#   3. Deploys the RubyLLM agent to AgentCore
+#   2. Deploys the RubyLLM agent to AgentCore
 #
 # Usage:
 #   ./scripts/admin_setup.sh
@@ -111,20 +110,6 @@ SLR_POLICY=$(cat <<'EOF'
 }
 EOF
 )
-
-# Try to add to Developer SSO role
-if aws iam get-role --role-name "$DEVELOPER_ROLE" 2>/dev/null; then
-    aws iam put-role-policy \
-        --role-name "$DEVELOPER_ROLE" \
-        --policy-name "AllowBedrockServiceLinkedRole" \
-        --policy-document "$SLR_POLICY" 2>/dev/null && \
-        echo "  ✅ Added to $DEVELOPER_ROLE" || \
-        echo "  ⚠️  Could not add to $DEVELOPER_ROLE (may need SSO admin)"
-else
-    echo "  ⚠️  Developer role not found: $DEVELOPER_ROLE"
-    echo "     You may need to manually add this permission."
-fi
-echo ""
 
 # Step 3: Deploy the agent
 echo -e "${YELLOW}Step 3: Deploying agent to AgentCore...${NC}"

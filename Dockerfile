@@ -26,6 +26,11 @@ RUN useradd -m -s /bin/bash appuser && \
     chown -R appuser:appuser /app
 USER appuser
 
+# Environment variables for LLM
+ENV USE_LLM=true
+ENV SECRET_NAME=rubyllm-agent/api-keys
+ENV AWS_REGION=us-west-2
+
 # Expose the required port
 EXPOSE 8080
 

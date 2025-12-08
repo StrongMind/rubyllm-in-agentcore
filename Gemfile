@@ -17,3 +17,6 @@ gem "json", "~> 2.7"
 
 # HTTP client (required by ruby_llm)
 gem "faraday", "~> 2.9"
+
+# AWS SDK for Secrets Manager
+gem "aws-sdk-secretsmanager", "~> 1.0"

@@ -6,12 +6,41 @@ require "json"
 # Minimal test mode - set USE_LLM=true to enable RubyLLM
 USE_LLM = ENV["USE_LLM"] == "true"
 
+# Fetch secrets from AWS Secrets Manager
+def fetch_secrets
+  secret_name = ENV["SECRET_NAME"] || "rubyllm-agent/api-keys"
+  region = ENV["AWS_REGION"] || "us-west-2"
+  
+  begin
+    require "aws-sdk-secretsmanager"
+    client = Aws::SecretsManager::Client.new(region: region)
+    response = client.get_secret_value(secret_id: secret_name)
+    JSON.parse(response.secret_string)
+  rescue => e
+    puts "Warning: Could not fetch secrets from Secrets Manager: #{e.message}"
+    {}
+  end
+end
+
+LLM_READY = false
+
 if USE_LLM
   require "ruby_llm"
-  RubyLLM.configure do |config|
-    config.openai_api_key = ENV["OPENAI_API_KEY"] if ENV["OPENAI_API_KEY"]
-    config.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] if ENV["ANTHROPIC_API_KEY"]
-    config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
+  
+  # Try to get API keys from Secrets Manager first, fall back to env vars
+  secrets = fetch_secrets
+  api_key = secrets["OPENAI_API_KEY"] || ENV["OPENAI_API_KEY"]
+  
+  if api_key && !api_key.empty? && !api_key.include?("placeholder")
+    RubyLLM.configure do |config|
+      config.openai_api_key = api_key
+      config.anthropic_api_key = secrets["ANTHROPIC_API_KEY"] || ENV["ANTHROPIC_API_KEY"]
+      config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
+    end
+    LLM_READY = true
+    puts "RubyLLM configured with API key from #{secrets['OPENAI_API_KEY'] ? 'Secrets Manager' : 'environment'}"
+  else
+    puts "No valid API key found - running in static response mode"
   end
 end
 
@@ -64,11 +93,13 @@ class AgentApp < Sinatra::Base
       end
 
       # Get response - either from LLM or static
-      if USE_LLM
+      if LLM_READY
         chat = RubyLLM.chat(model: DEFAULT_MODEL)
         response_text = chat.ask(prompt).content
+        model_used = DEFAULT_MODEL
       else
-        response_text = "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
+        response_text = "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore. (LLM not configured - need Secrets Manager permission)"
+        model_used = "static-test"
       end
 
       # Return the response in AgentCore format
@@ -80,7 +111,7 @@ class AgentApp < Sinatra::Base
               { text: response_text }
             ]
           },
-          model: USE_LLM ? DEFAULT_MODEL : "static-test",
+          model: model_used,
           timestamp: Time.now.utc.iso8601
         }
       }.to_json
