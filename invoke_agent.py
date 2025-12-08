@@ -21,7 +21,7 @@ agent_name = 'rubyllm_agent'
 # Format: arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/{agent_name}-{suffix}
 agent_runtime_arn = os.environ.get(
     'AGENT_RUNTIME_ARN',
-    f'arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/{agent_name}'
+    f'arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/rubyllm_agent-LiRbgF2iFH'
 )
 
 def invoke_agent(prompt: str):

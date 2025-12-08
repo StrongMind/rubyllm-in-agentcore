@@ -2,21 +2,17 @@
 
 require "sinatra/base"
 require "json"
-require "ruby_llm"
 
-# Configure RubyLLM - uses environment variables for API keys
-# Supports: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, etc.
-RubyLLM.configure do |config|
-  # OpenAI (default)
-  config.openai_api_key = ENV["OPENAI_API_KEY"] if ENV["OPENAI_API_KEY"]
+# Minimal test mode - set USE_LLM=true to enable RubyLLM
+USE_LLM = ENV["USE_LLM"] == "true"
 
-  # Anthropic Claude
-  config.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] if ENV["ANTHROPIC_API_KEY"]
-
-  # AWS Bedrock - uses AWS SDK credentials from environment
-  # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION
-  # are automatically picked up by the AWS SDK
-  config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
+if USE_LLM
+  require "ruby_llm"
+  RubyLLM.configure do |config|
+    config.openai_api_key = ENV["OPENAI_API_KEY"] if ENV["OPENAI_API_KEY"]
+    config.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] if ENV["ANTHROPIC_API_KEY"]
+    config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
+  end
 end
 
 class AgentApp < Sinatra::Base
@@ -29,8 +25,6 @@ class AgentApp < Sinatra::Base
     set :show_exceptions, false
   end
 
-  # Default model - can be overridden via MODEL env var
-  # Examples: "gpt-4o-mini", "claude-sonnet-4", "gemini-2.0-flash"
   DEFAULT_MODEL = ENV.fetch("MODEL", "gpt-4o-mini")
 
   # Health check endpoint (REQUIRED by AgentCore)
@@ -44,10 +38,22 @@ class AgentApp < Sinatra::Base
     content_type :json
 
     begin
-      # Parse the request body
-      request_body = JSON.parse(request.body.read)
-      input = request_body["input"] || {}
-      prompt = input["prompt"]
+      # Read body
+      request.body.rewind rescue nil
+      raw_body = request.body.read || ""
+      puts "INVOCATION: body=#{raw_body.inspect}"
+      
+      # Handle empty body - use a default prompt for testing
+      if raw_body.empty?
+        raw_body = '{"input":{"prompt":"Hello from empty body test"}}'
+        puts "INVOCATION: using default body"
+      end
+      
+      request_body = JSON.parse(raw_body)
+      
+      # AgentCore may send prompt directly or nested in input
+      input = request_body["input"] || request_body
+      prompt = input["prompt"] || request_body["prompt"]
 
       # Validate that we have a prompt
       unless prompt && !prompt.strip.empty?
@@ -57,9 +63,13 @@ class AgentApp < Sinatra::Base
         }.to_json
       end
 
-      # Create a chat session and get response
-      chat = RubyLLM.chat(model: DEFAULT_MODEL)
-      response = chat.ask(prompt)
+      # Get response - either from LLM or static
+      if USE_LLM
+        chat = RubyLLM.chat(model: DEFAULT_MODEL)
+        response_text = chat.ask(prompt).content
+      else
+        response_text = "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
+      end
 
       # Return the response in AgentCore format
       {
@@ -67,10 +77,10 @@ class AgentApp < Sinatra::Base
           message: {
             role: "assistant",
             content: [
-              { text: response.content }
+              { text: response_text }
             ]
           },
-          model: DEFAULT_MODEL,
+          model: USE_LLM ? DEFAULT_MODEL : "static-test",
           timestamp: Time.now.utc.iso8601
         }
       }.to_json

@@ -19,7 +19,7 @@ RUN bundle config set --local deployment 'true' && \
     bundle install --jobs 4 --retry 3
 
 # Copy application code
-COPY agent.rb config.ru ./
+COPY agent.rb config.ru puma.rb ./
 
 # Create non-root user for security
 RUN useradd -m -s /bin/bash appuser && \
