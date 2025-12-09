@@ -4,19 +4,43 @@ require "sinatra/base"
 require "sinatra/streaming"
 require "json"
 
-# Fetch secrets from AWS Secrets Manager
-def fetch_secrets
-  secret_name = ENV["SECRET_NAME"] || "rubyllm-agent/api-keys"
-  region = ENV["AWS_REGION"] || "us-west-2"
+# AWS Credential Provider for Bedrock
+# Uses AWS SDK's default credential chain (IAM role, env vars, etc.)
+class AwsCredentialProvider
+  require "aws-sdk-core"
   
-  begin
-    require "aws-sdk-secretsmanager"
-    client = Aws::SecretsManager::Client.new(region: region)
-    response = client.get_secret_value(secret_id: secret_name)
-    JSON.parse(response.secret_string)
-  rescue => e
-    puts "Warning: Could not fetch secrets from Secrets Manager: #{e.message}"
-    {}
+  def initialize
+    @credentials = nil
+    @expiration = nil
+  end
+  
+  def refresh_if_expired!
+    return if @credentials && @expiration && Time.now < @expiration - 60
+    
+    # Use AWS SDK's default credential provider chain
+    provider = Aws::CredentialProviderChain.new.resolve
+    @credentials = provider.credentials
+    # Assume 1 hour expiration if not specified (for IAM roles)
+    @expiration = @credentials.respond_to?(:expiration) ? @credentials.expiration : Time.now + 3600
+  end
+  
+  def access_key_id
+    refresh_if_expired!
+    @credentials.access_key_id
+  end
+  
+  def secret_access_key
+    refresh_if_expired!
+    @credentials.secret_access_key
+  end
+  
+  def session_token
+    refresh_if_expired!
+    @credentials.session_token
+  end
+  
+  def self.instance
+    @instance ||= new
   end
 end
 
@@ -24,20 +48,26 @@ LLM_READY = false
 
 require "ruby_llm"
 
-# Try to get API keys from Secrets Manager first, fall back to env vars
-secrets = fetch_secrets
-api_key = secrets["OPENAI_API_KEY"] || ENV["OPENAI_API_KEY"]
-
-if api_key && !api_key.empty? && !api_key.include?("placeholder")
+# Configure RubyLLM for Bedrock
+def configure_llm_credentials
+  provider = AwsCredentialProvider.instance
+  provider.refresh_if_expired!
+  
   RubyLLM.configure do |config|
-    config.openai_api_key = api_key
-    config.anthropic_api_key = secrets["ANTHROPIC_API_KEY"] || ENV["ANTHROPIC_API_KEY"]
-    config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
+    config.bedrock_region = ENV.fetch("AWS_REGION", "us-west-2")
+    config.bedrock_api_key = provider.access_key_id
+    config.bedrock_secret_key = provider.secret_access_key
+    config.bedrock_session_token = provider.session_token
   end
+end
+
+begin
+  configure_llm_credentials
   LLM_READY = true
-  puts "RubyLLM configured with API key from #{secrets['OPENAI_API_KEY'] ? 'Secrets Manager' : 'environment'}"
-else
-  puts "No valid API key found - running in static response mode"
+  puts "RubyLLM configured with Bedrock using AWS credentials"
+rescue => e
+  puts "Warning: Could not configure Bedrock credentials: #{e.message}"
+  puts "Running in static response mode"
 end
 
 class AgentApp < Sinatra::Base
@@ -52,7 +82,7 @@ class AgentApp < Sinatra::Base
     set :show_exceptions, false
   end
 
-  DEFAULT_MODEL = ENV.fetch("MODEL", "gpt-4o-mini")
+  DEFAULT_MODEL = ENV.fetch("MODEL", "claude-3-5-haiku")
 
   # Health check endpoint (REQUIRED by AgentCore)
   get "/ping" do
@@ -106,7 +136,9 @@ class AgentApp < Sinatra::Base
           out << "data: #{JSON.generate({ event: { messageStart: { role: "assistant" } } })}\n\n"
           puts "STREAM: messageStart"
           
-          chat = RubyLLM.chat(model: DEFAULT_MODEL)
+          # Refresh credentials before each request (in case they expired)
+          configure_llm_credentials
+          chat = RubyLLM.chat(model: DEFAULT_MODEL, provider: :bedrock)
           
           # Stream with block - RubyLLM yields chunks as they arrive
           chat.ask(prompt) do |chunk|
