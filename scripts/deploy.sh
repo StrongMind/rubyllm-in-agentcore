@@ -207,7 +207,7 @@ log_section "3. Docker Image: ${ECR_URI}:latest"
 cd "$PROJECT_DIR"
 
 log_info "Building ARM64 image..."
-docker buildx build --platform linux/arm64 -t "${ECR_URI}:latest" --push . > /dev/null 2>&1
+docker buildx build --platform linux/arm64 -t "${ECR_URI}:latest" --push .
 log_success "Image built and pushed"
 
 #=============================================================================

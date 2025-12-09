@@ -1,10 +1,8 @@
 # frozen_string_literal: true
 
 require "sinatra/base"
+require "sinatra/streaming"
 require "json"
-
-# Minimal test mode - set USE_LLM=true to enable RubyLLM
-USE_LLM = ENV["USE_LLM"] == "true"
 
 # Fetch secrets from AWS Secrets Manager
 def fetch_secrets
@@ -24,27 +22,27 @@ end
 
 LLM_READY = false
 
-if USE_LLM
-  require "ruby_llm"
-  
-  # Try to get API keys from Secrets Manager first, fall back to env vars
-  secrets = fetch_secrets
-  api_key = secrets["OPENAI_API_KEY"] || ENV["OPENAI_API_KEY"]
-  
-  if api_key && !api_key.empty? && !api_key.include?("placeholder")
-    RubyLLM.configure do |config|
-      config.openai_api_key = api_key
-      config.anthropic_api_key = secrets["ANTHROPIC_API_KEY"] || ENV["ANTHROPIC_API_KEY"]
-      config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
-    end
-    LLM_READY = true
-    puts "RubyLLM configured with API key from #{secrets['OPENAI_API_KEY'] ? 'Secrets Manager' : 'environment'}"
-  else
-    puts "No valid API key found - running in static response mode"
+require "ruby_llm"
+
+# Try to get API keys from Secrets Manager first, fall back to env vars
+secrets = fetch_secrets
+api_key = secrets["OPENAI_API_KEY"] || ENV["OPENAI_API_KEY"]
+
+if api_key && !api_key.empty? && !api_key.include?("placeholder")
+  RubyLLM.configure do |config|
+    config.openai_api_key = api_key
+    config.anthropic_api_key = secrets["ANTHROPIC_API_KEY"] || ENV["ANTHROPIC_API_KEY"]
+    config.bedrock_region = ENV["AWS_REGION"] if ENV["AWS_REGION"]
   end
+  LLM_READY = true
+  puts "RubyLLM configured with API key from #{secrets['OPENAI_API_KEY'] ? 'Secrets Manager' : 'environment'}"
+else
+  puts "No valid API key found - running in static response mode"
 end
 
 class AgentApp < Sinatra::Base
+  helpers Sinatra::Streaming
+
   configure do
     set :bind, "0.0.0.0"
     set :port, 8080
@@ -63,6 +61,7 @@ class AgentApp < Sinatra::Base
   end
 
   # Agent invocation endpoint (REQUIRED by AgentCore)
+  # Supports streaming responses similar to the Python Strands agent
   post "/invocations" do
     # Read body before setting up stream
     request.body.rewind rescue nil
@@ -94,20 +93,80 @@ class AgentApp < Sinatra::Base
       return { error: "No prompt found in input. Please provide a 'prompt' key in the input." }.to_json
     end
 
-    content_type "text/plain"
+    # Use text/event-stream for Server-Sent Events style streaming
+    content_type "text/event-stream"
+    headers "Cache-Control" => "no-cache"
 
-    begin
-      if LLM_READY
-        chat = RubyLLM.chat(model: DEFAULT_MODEL)
-        response = chat.ask(prompt)
-        response.content
-      else
-        "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
+    stream do |out|
+      begin
+        if LLM_READY
+          full_content = String.new
+          
+          # Emit start event
+          out << "data: #{JSON.generate({ event: { messageStart: { role: "assistant" } } })}\n\n"
+          puts "STREAM: messageStart"
+          
+          chat = RubyLLM.chat(model: DEFAULT_MODEL)
+          
+          # Stream with block - RubyLLM yields chunks as they arrive
+          chat.ask(prompt) do |chunk|
+            if chunk.content && !chunk.content.empty?
+              full_content << chunk.content
+              
+              # Emit content delta event (similar to Python agent's contentBlockDelta)
+              event_data = {
+                event: {
+                  contentBlockDelta: {
+                    delta: { text: chunk.content },
+                    contentBlockIndex: 0
+                  }
+                }
+              }
+              out << "data: #{JSON.generate(event_data)}\n\n"
+              puts "STREAM: delta=#{chunk.content.inspect}"
+            end
+          end
+          
+          # Emit stop events
+          out << "data: #{JSON.generate({ event: { contentBlockStop: { contentBlockIndex: 0 } } })}\n\n"
+          out << "data: #{JSON.generate({ event: { messageStop: { stopReason: "end_turn" } } })}\n\n"
+          
+          # Emit final message with full content
+          out << "data: #{JSON.generate({ message: { role: "assistant", content: [{ text: full_content }] } })}\n\n"
+          puts "STREAM: complete, full_content=#{full_content.inspect}"
+          
+        else
+          # Static response mode - simulate streaming for testing
+          response_text = "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
+          
+          out << "data: #{JSON.generate({ event: { messageStart: { role: "assistant" } } })}\n\n"
+          
+          # Simulate streaming by sending chunks
+          response_text.chars.each_slice(10) do |chunk|
+            chunk_text = chunk.join
+            event_data = {
+              event: {
+                contentBlockDelta: {
+                  delta: { text: chunk_text },
+                  contentBlockIndex: 0
+                }
+              }
+            }
+            out << "data: #{JSON.generate(event_data)}\n\n"
+            puts "STREAM: delta=#{chunk_text.inspect}"
+            sleep 0.05  # Small delay to simulate streaming
+          end
+          
+          out << "data: #{JSON.generate({ event: { contentBlockStop: { contentBlockIndex: 0 } } })}\n\n"
+          out << "data: #{JSON.generate({ event: { messageStop: { stopReason: "end_turn" } } })}\n\n"
+          out << "data: #{JSON.generate({ message: { role: "assistant", content: [{ text: response_text }] } })}\n\n"
+        end
+        
+      rescue StandardError => e
+        logger.error "Agent processing failed: #{e.message}"
+        logger.error e.backtrace.join("\n")
+        out << "data: #{JSON.generate({ error: e.message })}\n\n"
       end
-    rescue StandardError => e
-      logger.error "Agent processing failed: #{e.message}"
-      logger.error e.backtrace.join("\n")
-      "Error: #{e.message}"
     end
   end
 
