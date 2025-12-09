@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "sinatra/base"
-require "sinatra/streaming"
 require "json"
 
 # Minimal test mode - set USE_LLM=true to enable RubyLLM
@@ -46,8 +45,6 @@ if USE_LLM
 end
 
 class AgentApp < Sinatra::Base
-  helpers Sinatra::Streaming
-
   configure do
     set :bind, "0.0.0.0"
     set :port, 8080
@@ -65,8 +62,7 @@ class AgentApp < Sinatra::Base
     { status: "healthy", timestamp: Time.now.utc.iso8601 }.to_json
   end
 
-  # Agent invocation endpoint with streaming support (REQUIRED by AgentCore)
-  # See: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/response-streaming.html
+  # Agent invocation endpoint (REQUIRED by AgentCore)
   post "/invocations" do
     # Read body before setting up stream
     request.body.rewind rescue nil
@@ -98,63 +94,20 @@ class AgentApp < Sinatra::Base
       return { error: "No prompt found in input. Please provide a 'prompt' key in the input." }.to_json
     end
 
-    # Stream response back to AgentCore
-    content_type "text/event-stream"
-    headers "Cache-Control" => "no-cache"
+    content_type "text/plain"
 
-    stream do |out|
-      begin
-        if LLM_READY
-          # Stream response from LLM
-          chat = RubyLLM.chat(model: DEFAULT_MODEL)
-
-          # Use RubyLLM's streaming with block callback
-          chat.ask(prompt) do |chunk|
-            event_data = {
-              type: "content_block_delta",
-              delta: { text: chunk.content },
-              model: DEFAULT_MODEL,
-              timestamp: Time.now.utc.iso8601
-            }
-            out << JSON.generate(event_data)
-          end
-
-          # Send completion event
-          completion_event = {
-            type: "message_stop",
-            model: DEFAULT_MODEL,
-            timestamp: Time.now.utc.iso8601
-          }
-          out << JSON.generate(completion_event)
-        else
-          # Static streaming response for test mode
-          test_response = "Hello! I received your message: '#{prompt}'. This is a streaming test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
-
-          # Stream words one at a time (simulating LLM streaming)
-          test_response.split(" ").each do |word|
-            event_data = {
-              type: "content_block_delta",
-              delta: { text: word + " " },
-              model: "static-test",
-              timestamp: Time.now.utc.iso8601
-            }
-            out << JSON.generate(event_data)
-            sleep(0.05)  # Small delay for visual streaming effect
-          end
-
-          # Send completion event
-          completion_event = {
-            type: "message_stop",
-            model: "static-test",
-            timestamp: Time.now.utc.iso8601
-          }
-          out << JSON.generate(completion_event)
-        end
-      rescue StandardError => e
-        logger.error "Agent streaming failed: #{e.message}"
-        logger.error e.backtrace.join("\n")
-        out << JSON.generate(error: "Agent processing failed: #{e.message}")
+    begin
+      if LLM_READY
+        chat = RubyLLM.chat(model: DEFAULT_MODEL)
+        response = chat.ask(prompt)
+        response.content
+      else
+        "Hello! I received your message: '#{prompt}'. This is a test response from the RubyLLM Agent running on AWS Bedrock AgentCore."
       end
+    rescue StandardError => e
+      logger.error "Agent processing failed: #{e.message}"
+      logger.error e.backtrace.join("\n")
+      "Error: #{e.message}"
     end
   end
 
@@ -165,10 +118,9 @@ class AgentApp < Sinatra::Base
       name: "RubyLLM Agent",
       version: "1.0.0",
       model: DEFAULT_MODEL,
-      streaming: true,
       endpoints: {
         health: "GET /ping",
-        invoke: "POST /invocations (streaming)"
+        invoke: "POST /invocations"
       }
     }.to_json
   end

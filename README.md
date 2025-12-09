@@ -229,11 +229,9 @@ See: [AgentCore Response Streaming](https://docs.aws.amazon.com/bedrock-agentcor
 
 **Streaming Response:**
 
-Each chunk is a JSON object streamed back:
-```json
-{"type":"content_block_delta","delta":{"text":"Hello"},"model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
-{"type":"content_block_delta","delta":{"text":" there!"},"model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
-{"type":"message_stop","model":"gpt-4o-mini","timestamp":"2025-12-08T12:00:00Z"}
+Text chunks are streamed directly as plain text:
+```
+Hello there! How can I help you today?
 ```
 
 **Test locally with curl:**
