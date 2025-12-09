@@ -26,3 +26,10 @@ Thumbs.db
 
 # Temporary files
 /tmp/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.bedrock_agentcore/
+.bedrock_agentcore.yaml
