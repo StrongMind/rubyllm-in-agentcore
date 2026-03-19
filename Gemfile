@@ -14,7 +14,7 @@ gem "rackup", "~> 2.1"
 gem "ruby_llm", "~> 1.0"
 
 # JSON handling
-gem "json", "~> 2.7"
+gem "json", "~> 2.17"
 
 # HTTP client (required by ruby_llm)
 gem "faraday", "~> 2.9"

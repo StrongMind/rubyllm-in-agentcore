@@ -30,7 +30,7 @@ GEM
     faraday-retry (2.3.2)
       faraday (~> 2.0)
     jmespath (1.6.2)
-    json (2.17.1)
+    json (2.17.1.2)
     logger (1.7.0)
     marcel (1.1.0)
     multi_json (1.18.0)
@@ -88,7 +88,7 @@ PLATFORMS
 DEPENDENCIES
   aws-sdk-secretsmanager (~> 1.0)
   faraday (~> 2.9)
-  json (~> 2.7)
+  json (~> 2.17)
   puma (~> 6.4)
   rackup (~> 2.1)
   ruby_llm (~> 1.0)
